@@ -139,8 +139,26 @@ editor and the debug orbit / TV cameras.
 **Layers.** Screen frames: one opaque quad layer, `[vr] screen_width` wide,
 `screen_distance` ahead of the seated origin. Stereo frames: the projection layer
 plus the canvas as a premultiplied quad (`hud_width`, `hud_distance`, `hud_drop`
-below eye level, tilted to face the eyes). Both are in the seated space, so in
-the in-car view the HUD rides with the car.
+below eye level, tilted to face the eyes; at eye level while the race is paused,
+`Session::centre_hud`). Both are in the seated space, so in the in-car view the
+HUD rides with the car.
+
+**HUD panels** (`[vr] hud_layout = panels`, issue 580). In the in-car views the canvas
+goes up as five quads instead of one, each a piece of the same swapchain image
+(`subImage.imageRect`, `Session::set_hud_panels`), so nothing is drawn twice and
+nothing is left out: between them they hold the whole canvas. `RaceScreen::vr_hud_panels`
+cuts it where the HUD drew this frame (`Hud::regions`: the position and map, the laps
+and times, the round meters' faces; the mirror from `mirror_rect`): a column each side
+as wide as those corner blocks, down to the meters, 30 degrees out and its top 3
+degrees below the horizon; the mirror's piece between them; under it the middle
+(countdown, pop-ups and their car picture, WRONG WAY, the song and toasts, which move
+below the mirror's piece) about 2 degrees down, its top edge meeting the mirror's; the
+meters' row across the bottom, 22 degrees down. Every piece is `hud_distance` from the
+head, facing it, at the one panel's metres per pixel (`hud_width`); `hud_drop` is not
+used. The cut is first under the mirror rather than under the corner blocks: the
+pop-ups' row (y 130 of 448) is above the blocks' bottom, and a row cut there split
+them between two panels at different angles. The pause window, the results, the
+chase views, custom cameras, photo mode and the camera editor keep the one panel.
 
 **Seated space.** The runtime's LOCAL space re-centred on the head (position and
 heading) on the first tracked frame and by Recenter view: Settings > VR, F9, or the
@@ -286,6 +304,7 @@ the rates the headset offers (`XR_FB_display_refresh_rate`, 90 Hz default).
 | `wheel_degrees` | `180` | wheel rotation lock to lock |
 | `screen_width`, `screen_distance` | `2.6`, `2.4` | metres |
 | `hud_width`, `hud_distance`, `hud_drop` | `1.5`, `1.3`, `0.12` | metres |
+| `hud_layout` | `panels` | in-car views: the HUD as panels (see HUD panels); `single`: one panel |
 | `seat_forward`, `seat_height` | `0`, `0` | metres from the car's camera, in-car views and custom cameras in the driver's seat (-0.6..0.6) |
 | `seat_side` | `center` | in-car views: `left`, `right`, or `car` (the seat the car's own driver sits in: see Seat side) |
 | `seat_offset` | `0.36` | metres from the car's centre line to a left or right seat (0.1..0.6) |
@@ -366,8 +385,8 @@ The window shows the mirror under `xvfb`, so a screenshot of the X display check
   primitives) and keep the bonnet, wings and mirrors. GT3 has no cockpit, so with a real
   wheel in front of the player there is nothing to see of the car until then
 - Passthrough or a modelled room behind the menus' screen (`XR_FB_passthrough`)
-- A curved screen (`XR_KHR_composition_layer_cylinder`), and the HUD's elements as
-  separate panels (gauges low, lap times high)
+- A curved screen (`XR_KHR_composition_layer_cylinder`); the HUD panels in the chase views
+  and custom cameras, their angles and `hud_layout` in Settings > VR
 - A fade between the screen and the stereo views (the pre-race shot cuts to the seat)
 - Foveated rendering (`XR_FB_foveation`) and multiview, if a heavier course needs them
 - Replays in stereo from the TV cameras (comfort: cuts and pans)

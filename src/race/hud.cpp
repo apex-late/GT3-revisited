@@ -347,10 +347,25 @@ void Hud::polygon_strip(SDL_Renderer* r, const std::vector<SDL_FPoint>& pts, SDL
 }
 
 // Round meter, face pass: the face stretched to the box (section "HUD" in RACE.md).
+namespace {
+// `into` grown to hold `r` (SDL_GetRectUnionFloat takes a 0 x 0 rect for a point, not for none).
+void unite(SDL_FRect& into, const SDL_FRect& r) {
+    if (r.w <= 0 || r.h <= 0) return;
+    if (into.w <= 0 || into.h <= 0) {
+        into = r;
+        return;
+    }
+    const float x1 = std::max(into.x + into.w, r.x + r.w), y1 = std::max(into.y + into.h, r.y + r.h);
+    into.x = std::min(into.x, r.x), into.y = std::min(into.y, r.y);
+    into.w = x1 - into.x, into.h = y1 - into.y;
+}
+} // namespace
+
 void Hud::draw_meter_face(SDL_Renderer* r, const Meter& m) {
     if (!m.face) return;
     SDL_FRect dst{ux(m.x), uy(m.y), m.w * vsx(), m.h * vsy()};
     SDL_RenderTexture(r, m.face->tex, nullptr, &dst);
+    if (track_regions_) unite(regions_.meters, dst);
 }
 
 // Round meter, needle pass: segment band and tapered needle, over everything else in the cluster.
@@ -839,6 +854,12 @@ void Hud::draw(SDL_Renderer* r, const HudData& d, const SDL_FRect* viewport) {
     g_43 = d.four_three;
     ++blink_;
     pole_icon_rect_ = {0, 0, 0, 0};
+    regions_ = {};
+    // The union of what a block draws (track_regions_), measured where it is about to be drawn.
+    auto region = [&](SDL_FRect& into, const std::function<void()>& block) {
+        if (!track_regions_) return;
+        for (const SDL_FRect& f : measure(block)) unite(into, f);
+    };
     // Touch controls: the meters move inside the uncovered area, the top blocks only where a
     // control would cover them (full screen, no controls = no shift).
     const SDL_FRect& sa = d.safe_area;
@@ -884,6 +905,7 @@ void Hud::draw(SDL_Renderer* r, const HudData& d, const SDL_FRect* viewport) {
             if (s <= -right) g_dx = -s;
             else g_dx = right, g_dy = top;
         }
+        region(regions_.right, [&] { draw_times(r, d, view); });
         draw_times(r, d, view);
     }
     // --- mini-map and position (left; presentation §D5) ----------------------------------------
@@ -904,8 +926,10 @@ void Hud::draw(SDL_Renderer* r, const HudData& d, const SDL_FRect* viewport) {
         }
     }
     g_dx = map_dx, g_dy = map_dy;
+    region(regions_.left, [&] { draw_map(r, d, view); });
     draw_map(r, d, view);
     g_dx = rank_dx, g_dy = rank_dy;
+    region(regions_.left, [&] { draw_rank(r, d, view); });
     draw_rank(r, d, view);
 
     // --- start countdown, title, wrong way --------------------------------------------------

@@ -384,6 +384,15 @@ private:
     bool vr_stereo(App& app, bool split) const;
     render::Mat4 vr_base(const xr::Settings& st) const; // the seated space's origin -> world
     void render_vr_eyes(App& app, Ui& ui, const render::DrawOptions& o);
+    // [vr] hud_layout = panels: whether this stereo frame's HUD goes up as panels (the in-car
+    // views, nothing over the whole canvas: no pause, results, photo or editor), and the panels:
+    // the canvas cut along the HUD's blocks (Hud::regions) and the mirror.
+    bool vr_split_hud(App& app) const;
+    void vr_hud_panels(App& app, Ui& ui);
+    // The bottom of the panels' top row (UI units) in the last frame, 0 none: the song and toast go
+    // below it, into the middle panel.
+    float vr_top_row_ = 0;
+    std::array<int, 4> vr_cuts_logged_{}; // (logged when they change)
 #endif
 
     // In-race pop-ups (screen_race_events.cpp): the event displays fed from the lap timers'

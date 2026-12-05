@@ -924,11 +924,13 @@ void RaceScreen::render_drive(App& app, Ui& ui) {
     }
     frame_rect_ = rect;
     Uint64 t0 = SDL_GetPerformanceCounter();
+    bool vr_panels = false; // the HUD below goes up as panels (vr_hud_panels)
 #if GT3R_XR
     if (vr_stereo(app, split)) { // both eyes; the HUD and menus below go onto the panel in front
         if (update_env_cube()) o.env_cube = view_->env_cube(), o.env_gt3_lookup = env_gt3_scene_;
         render_vr_eyes(app, ui, o);
         frame_rect_ = rect = {0, 0, W, H};
+        vr_panels = vr_split_hud(app);
     } else
 #endif
     {
@@ -1082,6 +1084,7 @@ void RaceScreen::render_drive(App& app, Ui& ui) {
         if (!attract_) draw_replay_items(app, ui, rect);
     } else if (preset_.hud) {
         HudData d = hud_data(0);
+        hud_.set_track_regions(vr_panels);
         if (split) {
             hud_.draw_split(ui.renderer(), d, half1, horizontal);
             draw_event_icons(app, 0);
@@ -1203,17 +1206,27 @@ void RaceScreen::render_drive(App& app, Ui& ui) {
         const u8 g = u8(std::lround(255.0f * w.r));
         ui.fill(0, 0, W, H, Color{g, g, g, u8(255 * w.a)});
     }
+    // VR's HUD panels: the song and the toast below the top row, in the middle panel.
+    float below_top = 0;
+#if GT3R_XR
+    if (vr_panels) below_top = vr_top_row_;
+#endif
     if (toast_time_ > 0) { // (photo mode's too: its file is the 3D picture alone)
         float w = std::ceil(Ui::text_width(toast_)) + 16;
-        ui.fill(W / 2 - w / 2, 80, w, 18, Color{0, 0, 0, 170});
-        ui.text(W / 2 - w / 2 + 8, 85, toast_, colors::kText);
+        const float ty = std::max(80.0f, below_top + 4);
+        ui.fill(W / 2 - w / 2, ty, w, 18, Color{0, 0, 0, 170});
+        ui.text(W / 2 - w / 2 + 8, ty + 5, toast_, colors::kText);
     }
     if (export_) render_export(ui);
     else if (export_setup_) render_export_setup(ui);
     else if (photo_) render_photo(ui);
     else if (paused_) render_pause(ui);
-    else if (song_shown_ > 0) draw_song(ui, false);
+    else if (song_shown_ > 0) draw_song(ui, false, below_top + 4);
     if (editor_) editor_->draw(ui, editor_scene());
+#if GT3R_XR
+    if (vr_panels) vr_hud_panels(app, ui);
+    else if (paused_ && app.xr() && app.xr()->stereo_submitted()) app.xr()->centre_hud(); // the pause window straight ahead
+#endif
 }
 
 // GT3's wet-road reflection (docs/dev/RACE.md) for the main view: the buffer (slot 9, mirrored cars, lamp

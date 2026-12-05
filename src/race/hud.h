@@ -190,6 +190,15 @@ public:
     const SDL_FRect& event_icon_rect() const { return event_icon_rect_; }
     // Where the last draw() put the P.P. line's car picture (UI units; w = 0: none).
     const SDL_FRect& pole_icon_rect() const { return pole_icon_rect_; }
+    // Where the last draw() put its corner blocks and its meters (UI units; w = 0: none drawn): the
+    // position and map (left), the laps and times (right), the round meters' faces. VR splits the
+    // HUD into panels along them (RaceScreen::vr_hud_panels).
+    // Measured only while set_track_regions(true) (the corner blocks are drawn twice for it).
+    struct Regions {
+        SDL_FRect left{}, right{}, meters{};
+    };
+    void set_track_regions(bool on) { track_regions_ = on; }
+    const Regions& regions() const { return regions_; }
 
     // "1'23.456"; race::kHudNoTimeText (the font's dashes, "-'--.---") for negative times.
     static std::string format_time(double seconds);
@@ -312,6 +321,8 @@ private:
     // tachometer, boost meter): kNoNeedleAngle until then.
     std::array<float, 4> needle_prev_{kNoNeedleAngle, kNoNeedleAngle, kNoNeedleAngle, kNoNeedleAngle};
     SDL_FRect event_icon_rect_{0, 0, 0, 0}, pole_icon_rect_{0, 0, 0, 0};
+    Regions regions_;
+    bool track_regions_ = false;
     SDL_FRect screen_{0, 0, 640, 360}; // set_screen
     // measure(): text() and blit() add their bounds to measured_ instead of drawing.
     bool measuring_ = false;

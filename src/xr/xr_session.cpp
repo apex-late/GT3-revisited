@@ -90,6 +90,7 @@ Settings Settings::load(const IniDocument& cfg) {
     if (auto v = number(cfg, "hud_distance")) s.hud_distance = clampf(*v, 0.5f, 5.0f);
     if (auto v = number(cfg, "hud_width")) s.hud_width = clampf(*v, 0.4f, 5.0f);
     if (auto v = number(cfg, "hud_drop")) s.hud_drop = clampf(*v, -1.0f, 1.0f);
+    s.hud_panels = to_lower(cfg.get("vr", "hud_layout").value_or("panels")) != "single";
     if (auto v = number(cfg, "seat_forward")) s.seat_forward = clampf(*v, -0.6f, 0.6f);
     if (auto v = number(cfg, "seat_height")) s.seat_height = clampf(*v, -0.6f, 0.6f);
     const std::string side = to_lower(cfg.get("vr", "seat_side").value_or("center"));
@@ -113,6 +114,7 @@ void Settings::save(IniDocument& cfg) const {
     cfg.set("vr", "hud_distance", fmt(hud_distance));
     cfg.set("vr", "hud_width", fmt(hud_width));
     cfg.set("vr", "hud_drop", fmt(hud_drop));
+    cfg.set("vr", "hud_layout", hud_panels ? "panels" : "single");
     cfg.set("vr", "seat_forward", fmt(seat_forward));
     cfg.set("vr", "seat_height", fmt(seat_height));
     static const char* const kSides[] = {"center", "left", "right", "car"};
@@ -703,6 +705,8 @@ void Session::poll() {
 bool Session::begin_frame() {
     Impl& x = *impl_;
     stereo_ = false;
+    hud_panels_.clear();
+    hud_centred_ = false;
     if (!x.running) return false;
     static const bool timing = [] { // (read late: Android's args.txt --env sets it after startup)
         const char* t = SDL_getenv("GT3R_VR_TIMING");
@@ -792,8 +796,13 @@ void Session::end_frame() {
         xr_init<XrCompositionLayerProjectionView>(XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW),
         xr_init<XrCompositionLayerProjectionView>(XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW)};
     auto proj = xr_init<XrCompositionLayerProjection>(XR_TYPE_COMPOSITION_LAYER_PROJECTION);
-    auto quad = xr_init<XrCompositionLayerQuad>(XR_TYPE_COMPOSITION_LAYER_QUAD);
-    const XrCompositionLayerBaseHeader* layers[2] = {};
+    // The screen or the HUD panel; or the HUD's panels (set_hud_panels). XR_MIN_COMPOSITION_LAYERS_SUPPORTED
+    // (16) is every runtime's least, the projection layer one of them.
+    constexpr size_t kMaxQuads = 8;
+    XrCompositionLayerQuad quads[kMaxQuads];
+    for (XrCompositionLayerQuad& q : quads) q = xr_init<XrCompositionLayerQuad>(XR_TYPE_COMPOSITION_LAYER_QUAD);
+    XrCompositionLayerQuad& quad = quads[0];
+    const XrCompositionLayerBaseHeader* layers[1 + kMaxQuads] = {};
     u32 layer_count = 0;
 
     if (x.frame.shouldRender) {
@@ -867,12 +876,39 @@ void Session::end_frame() {
                 proj.viewCount = 2;
                 proj.views = pv;
                 layers[layer_count++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&proj);
-                // The HUD: a transparent panel ahead of the seat, tilted to face the eyes.
+                // The HUD: a transparent panel ahead of the seat, tilted to face the eyes; or its
+                // pieces, each at its own place on a sphere of hud_distance round the head, facing it.
                 const Settings& st = settings_;
-                float tilt = -std::atan2(st.hud_drop, st.hud_distance);
                 quad.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
-                quad.pose = {{std::sin(tilt / 2), 0, 0, std::cos(tilt / 2)}, {0, -st.hud_drop, -st.hud_distance}};
-                quad.size = {st.hud_width, st.hud_width * aspect};
+                if (hud_panels_.empty()) {
+                    const float drop = hud_centred_ ? 0.0f : st.hud_drop;
+                    hud_panel_drop_ = drop;
+                    float tilt = -std::atan2(drop, st.hud_distance);
+                    quad.pose = {{std::sin(tilt / 2), 0, 0, std::cos(tilt / 2)}, {0, -drop, -st.hud_distance}};
+                    quad.size = {st.hud_width, st.hud_width * aspect};
+                } else {
+                    const float metres_per_px = st.hud_width / float(x.quad.w); // the one panel's scale
+                    const float d = st.hud_distance, deg = 3.14159265f / 180;
+                    const size_t n = std::min(hud_panels_.size(), kMaxQuads);
+                    for (size_t i = 0; i < n; ++i) {
+                        const HudPanel& p = hud_panels_[i];
+                        XrCompositionLayerQuad& q = quads[i];
+                        q = quad;
+                        const int x0 = int(std::lround(p.src.x * float(x.quad.w))), y0 = int(std::lround(p.src.y * float(x.quad.h)));
+                        const int x1 = int(std::lround((p.src.x + p.src.w) * float(x.quad.w)));
+                        const int y1 = int(std::lround((p.src.y + p.src.h) * float(x.quad.h)));
+                        q.subImage.imageRect = {{x0, y0}, {std::max(1, x1 - x0), std::max(1, y1 - y0)}};
+                        // Yaw about y, then pitch about x; the quad's front (+z) faces the head.
+                        const float yaw = p.yaw * deg, pitch = p.pitch * deg;
+                        const float cy = std::cos(yaw / 2), sy = std::sin(yaw / 2), cx = std::cos(pitch / 2), sx = std::sin(pitch / 2);
+                        q.pose.orientation = {cy * sx, sy * cx, -sy * sx, cy * cx};
+                        q.pose.position = {-d * std::cos(pitch) * std::sin(yaw), d * std::sin(pitch), -d * std::cos(pitch) * std::cos(yaw)};
+                        q.size = {float(q.subImage.imageRect.extent.width) * metres_per_px,
+                                  float(q.subImage.imageRect.extent.height) * metres_per_px};
+                    }
+                    for (size_t i = 1; i < n; ++i)
+                        layers[layer_count++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quads[i]);
+                }
             } else {
                 quad.layerFlags = 0;
                 quad.pose = {{0, 0, 0, 1}, {0, 0, -settings_.screen_distance}};

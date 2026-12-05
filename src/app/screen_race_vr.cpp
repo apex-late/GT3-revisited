@@ -150,6 +150,63 @@ void RaceScreen::render_vr_eyes(App& app, Ui& ui, const render::DrawOptions& o) 
     x.submit_stereo();
 }
 
+bool RaceScreen::vr_split_hud(App& app) const {
+    const xr::Session* x = app.xr();
+    if (!x || !x->settings().hud_panels || !preset_.hud) return false;
+    // The in-car views' layout (the onboard meters, the mirror at the top); not a custom camera's
+    // (its mirror can be anywhere), and nothing drawn over the whole canvas.
+    if (!camera_.car_mounted() || camera_.custom()) return false;
+    return !finished_ && !finished2_ && !paused_ && !photo_ && !export_ && !export_setup_ && !editor_ && !show_perf_ &&
+           !original_res_ && pod_dq_t_[0] < 0 && pod_dq_t_[1] < 0 && exit_transition_ <= kExitHold;
+}
+
+// The canvas in five pieces that hold everything on it between them (a piece left out would hide
+// what is drawn there): a column each side, as wide as the blocks in the top corners (the position
+// and map; the laps and times), down to the meters; between them the mirror, and under it the
+// middle (the countdown, the pop-ups, WRONG WAY, the song); the meters' row across the bottom. A
+// text the middle holds is not cut (the pop-ups' row is under the mirror, the corners' blocks
+// beside it). The columns go out to the sides, a little low, clear of the road ahead; the meters
+// low, where a dashboard is; the mirror's piece meets the middle's edge to edge, as one panel
+// would show them.
+void RaceScreen::vr_hud_panels(App& app, Ui& ui) {
+    vr_top_row_ = 0;
+    xr::Session& x = *app.xr();
+    const xr::Settings& st = x.settings();
+    const float W = ui.width(), H = ui.height();
+    const race::Hud::Regions& reg = hud_.regions();
+    const SDL_FRect mr = camera_.shows_mirror() ? mirror_rect(SDL_FRect{0, 0, W, H}, false, nullptr) : SDL_FRect{};
+    constexpr float kGap = 3; // UI units between a block and a cut
+    const float top = mr.w > 0 ? mr.y + mr.h + kGap : H * 0.12f; // under the mirror
+    const float bot = reg.meters.w > 0 ? reg.meters.y - kGap : H * 0.72f;
+    float cut_l = reg.left.w > 0 ? reg.left.x + reg.left.w + kGap : W * 0.2f;
+    float cut_r = reg.right.w > 0 ? reg.right.x - kGap : W * 0.8f;
+    if (mr.w > 0) cut_l = std::min(cut_l, mr.x), cut_r = std::max(cut_r, mr.x + mr.w);
+    if (bot < top + 10 || bot > H - 10 || cut_l < 10 || cut_r > W - 10 || cut_l >= cut_r) return; // the one panel
+    // A piece's height in degrees from the head (the panels' metres per UI unit: the one panel's).
+    const float k = st.hud_width / W, d = std::max(st.hud_distance, 0.1f);
+    auto degrees = [&](float h) { return 2 * std::atan(h * k / (2 * d)) * 180 / 3.14159265f; };
+    auto piece = [&](float x0, float y0, float x1, float y1, float yaw, float pitch) {
+        return xr::HudPanel{SDL_FRect{x0 / W, y0 / H, (x1 - x0) / W, (y1 - y0) / H}, yaw, pitch};
+    };
+    // Degrees: left of ahead, up (a piece's centre).
+    constexpr float kSideYaw = 30, kSideTop = -3, kMiddle = -2, kMeters = -22;
+    const float side = kSideTop - degrees(bot) / 2;
+    const float mirror = kMiddle + degrees(bot - top) / 2 + degrees(top) / 2;
+    x.set_hud_panels({
+        piece(0, 0, cut_l, bot, kSideYaw, side),     // position, map
+        piece(cut_r, 0, W, bot, -kSideYaw, side),    // laps, times
+        piece(cut_l, 0, cut_r, top, 0, mirror),      // mirror
+        piece(cut_l, top, cut_r, bot, 0, kMiddle),   // countdown, pop-ups, messages, song
+        piece(0, bot, W, H, 0, kMeters),             // meters, tyres
+    });
+    vr_top_row_ = top;
+    const std::array<int, 4> cuts{int(cut_l), int(cut_r), int(top), int(bot)};
+    if (cuts != vr_cuts_logged_) {
+        vr_cuts_logged_ = cuts;
+        LOG_INFO("VR: HUD panels cut at x %d, %d and y %d, %d of %.0fx%.0f", cuts[0], cuts[1], cuts[2], cuts[3], W, H);
+    }
+}
+
 } // namespace gt3r::race_screen
 
 #endif // GT3R_XR

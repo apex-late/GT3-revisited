@@ -296,10 +296,10 @@ void Session::update_input(double dt, bool pointer_allowed) {
 
     // The menus' pointer: the right aim ray against the canvas where the last frame showed it,
     // the virtual screen, or in a stereo race (its pause window) the HUD panel (end_frame: its
-    // centre `drop` below the eyes, tilted to face them).
+    // centre `drop` below the eyes, tilted to face them; at eye level while centred).
     pointer_on_ = false;
     const float dist = hud_panel_ ? settings_.hud_distance : settings_.screen_distance;
-    const float drop = hud_panel_ ? settings_.hud_drop : 0.0f;
+    const float drop = hud_panel_ ? hud_panel_drop_ : 0.0f;
     const float w = hud_panel_ ? settings_.hud_width : settings_.screen_width;
     const float h = w * float(canvas_h_) / float(canvas_w_);
     float u = 0, v = 0;

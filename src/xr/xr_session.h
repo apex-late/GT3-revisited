@@ -61,6 +61,15 @@ inline SDL_FRect fit_picture(int w, int h, float tw, float th, bool cover) {
     return {(tw - float(w) * k) / 2, (th - float(h) * k) / 2, float(w) * k, float(h) * k};
 }
 
+// A piece of the HUD canvas shown as its own panel in a stereo frame (Session::set_hud_panels):
+// `src`, a share of the canvas (0..1, from the top left), at `yaw` degrees left of straight ahead and
+// `pitch` degrees up, [vr] hud_distance from the head and facing it, at the single panel's
+// metres per canvas pixel (hud_width).
+struct HudPanel {
+    SDL_FRect src{0, 0, 1, 1};
+    float yaw = 0, pitch = 0;
+};
+
 // [vr] seat_side: where the player sits across the car in the in-car views. Car: the seat the car
 // driven has its own driver in (race::find_driver_seat, data::CarDatabase::driver_side).
 enum class SeatSide : u8 { Center, Left, Right, Car };
@@ -77,6 +86,7 @@ struct Settings {
     float screen_distance = 2.4f, screen_width = 2.6f; // menus' virtual screen (metres)
     float hud_distance = 1.3f, hud_width = 1.5f;       // the race HUD panel in front of the car
     float hud_drop = 0.12f;                            // HUD panel centre below eye level
+    bool hud_panels = true; // hud_layout = panels: the in-car HUD split into panels (Session::HudPanel); single: one
     float seat_forward = 0, seat_height = 0;           // in-car views, in-car custom cameras: from the car's camera (metres)
     SeatSide seat_side = SeatSide::Center;             // seat_side = center | left | right | car: in-car views
     float seat_offset = 0.36f;                         // seat_offset: a side seat's distance from the centre line (metres)
@@ -152,6 +162,12 @@ public:
     // A stereo frame this frame: eyes drawn into eye(i).canvas, the canvas holds the HUD over a
     // transparent background. Call before end_frame(); otherwise the canvas is the screen.
     void submit_stereo() { stereo_ = true; }
+    // This stereo frame's HUD as panels instead of one ([vr] hud_layout): pieces of the canvas
+    // that together hold everything drawn on it. None (the default each frame): the one panel.
+    void set_hud_panels(std::vector<HudPanel> panels) { hud_panels_ = std::move(panels); }
+    // This stereo frame's HUD as the one panel straight ahead at eye level, whatever [vr] hud_drop
+    // says (the race's pause window); the pointer aims there.
+    void centre_hud() { hud_centred_ = true; }
     bool stereo_submitted() const { return stereo_; }
     bool eyes_valid() const { return eyes_valid_; } // the eye poses of this frame are tracked
     const Eye& eye(int i) const { return eyes_[i]; }
@@ -191,7 +207,10 @@ private:
     Eye eyes_[2];
     bool eyes_valid_ = false;
     bool stereo_ = false;
+    std::vector<HudPanel> hud_panels_;
+    bool hud_centred_ = false;
     bool hud_panel_ = false; // the last frame showed the canvas as the race's HUD panel (not the screen)
+    float hud_panel_drop_ = 0; // that panel's centre below eye level (hud_drop, or 0 centred)
     bool pointer_on_ = false, pointer_pressed_ = false;
     float pointer_u_ = 0, pointer_v_ = 0;
     bool pull_ = false, pull_free_ = false; // the trigger pulled; the ray left where the pull began
