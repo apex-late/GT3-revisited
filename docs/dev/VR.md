@@ -158,7 +158,7 @@ head, facing it, at the one panel's metres per pixel (`hud_width`); `hud_drop` i
 used. The cut is first under the mirror rather than under the corner blocks: the
 pop-ups' row (y 130 of 448) is above the blocks' bottom, and a row cut there split
 them between two panels at different angles. The pause window, the results, the
-chase views, custom cameras, photo mode and the camera editor keep the one panel.
+chase views, custom cameras and the camera editor keep the one panel.
 
 **Seated space.** The runtime's LOCAL space re-centred on the head (position and
 heading) on the first tracked frame and by Recenter view: Settings > VR, F9, or the
